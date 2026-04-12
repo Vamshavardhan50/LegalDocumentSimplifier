@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   View,
   Text,
@@ -9,6 +9,7 @@ import {
   TouchableOpacity,
   Alert,
   ActivityIndicator,
+  Linking,
 } from "react-native";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useNavigation } from "@react-navigation/native";
@@ -21,6 +22,8 @@ import {
   AnalysisMode,
   getAnalysisEndpointsDebug,
 } from "../services/analysisService";
+import { shareAnalysisPdf } from "../services/pdfExportService";
+import { getRiskEscalation } from "../utils/risk-alert";
 import { useAnalysisStore } from "../store/analysisStore";
 import { DocumentType } from "../../../lib/types";
 
@@ -36,6 +39,15 @@ const documentTypes: DocumentType[] = [
   "Other",
 ];
 
+const loadingMessages = [
+  "Extracting document structure...",
+  "Analyzing clauses...",
+  "Detecting potential risks...",
+  "Evaluating power balance...",
+  "Generating negotiation insights...",
+  "Compiling recommendations...",
+];
+
 export default function DocumentInputScreen() {
   const navigation = useNavigation<DocumentInputNavProp>();
   const { setAnalysis } = useAnalysisStore();
@@ -49,6 +61,7 @@ export default function DocumentInputScreen() {
   const [isFirstTime, setIsFirstTime] = useState(true);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
+  const [loadingMessageIndex, setLoadingMessageIndex] = useState(0);
 
   const modeDescription = useMemo(() => {
     if (mode === "local") {
@@ -63,12 +76,39 @@ export default function DocumentInputScreen() {
   }, [mode]);
 
   const endpointDebug = useMemo(() => getAnalysisEndpointsDebug(), []);
+  const governmentHotline =
+    process.env.EXPO_PUBLIC_GOVT_TOLL_FREE ??
+    process.env.EXPO_PUBLIC_LEGALEASE_TOLL_FREE ??
+    "1800-11-4000";
+
+  const callGovernmentHotline = async () => {
+    const normalized = governmentHotline.replace(/[^\d+]/g, "");
+    const telUrl = `tel:${normalized || governmentHotline}`;
+    const supported = await Linking.canOpenURL(telUrl);
+    if (supported) {
+      await Linking.openURL(telUrl);
+    }
+  };
+
+  useEffect(() => {
+    if (!isAnalyzing) {
+      setLoadingMessageIndex(0);
+      return;
+    }
+
+    const interval = setInterval(() => {
+      setLoadingMessageIndex((prev) => (prev + 1) % loadingMessages.length);
+    }, 2200);
+
+    return () => clearInterval(interval);
+  }, [isAnalyzing]);
 
   const handleAnalyze = async () => {
-    if (documentText.trim().length < 120) {
+    const minChars = 120;
+    if (documentText.trim().length < minChars) {
       Alert.alert(
         "Document Text Needed",
-        "Paste at least 120 characters so the model can analyze properly.",
+        `Paste at least ${minChars} characters so the model can analyze properly.`,
       );
       return;
     }
@@ -76,22 +116,47 @@ export default function DocumentInputScreen() {
     setIsAnalyzing(true);
 
     try {
-      const result = await analyzeDocument({
+      const analysisInputPayload = {
         documentText,
         documentType,
         location: location.trim() || "United States",
         concern: concern.trim() || "General review",
         isFirstTime,
+      };
+
+      const result = await analyzeDocument({
+        ...analysisInputPayload,
         mode,
       });
 
-      setAnalysis(result, {
-        documentText,
-        documentType,
-        location: location.trim() || "United States",
-        concern: concern.trim() || "General review",
-        isFirstTime,
-      });
+      setAnalysis(result, analysisInputPayload);
+
+      try {
+        await shareAnalysisPdf(
+          result,
+          analysisInputPayload,
+          "LegalEase-Analysis-Report (1).pdf",
+        );
+      } catch (pdfError) {
+        console.error("PDF export failed:", pdfError);
+      }
+
+      const escalation = getRiskEscalation(result);
+      if (escalation.severity === "high") {
+        Alert.alert(
+          "High Risk Detected",
+          `This document appears high risk. You can call government/legal support now: ${governmentHotline}`,
+          [
+            {
+              text: "Call Now",
+              onPress: () => {
+                void callGovernmentHotline();
+              },
+            },
+            { text: "Continue" },
+          ],
+        );
+      }
 
       navigation.navigate("AnalysisDashboard");
     } catch (error) {
@@ -112,8 +177,7 @@ export default function DocumentInputScreen() {
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.title}>Analyze Document</Text>
         <Text style={styles.subtitle}>
-          Works with cloud API or local Gemma endpoint for offline-first
-          analysis.
+          Works with cloud API and local Gemma endpoint for real-time analysis.
         </Text>
 
         <View style={styles.endpointCard}>
@@ -143,6 +207,21 @@ export default function DocumentInputScreen() {
             <Text style={styles.fileHintText}>
               Selected file: {selectedFileName}. If OCR is not available, paste
               the document text below.
+            </Text>
+          </View>
+        )}
+
+        {documentText.trim().length > 0 && (
+          <View style={styles.previewCard}>
+            <Text style={styles.previewTitle}>Document Preview</Text>
+            <View style={styles.previewBody}>
+              <Text style={styles.previewText}>
+                {documentText.slice(0, 500)}
+                {documentText.length > 500 ? "..." : ""}
+              </Text>
+            </View>
+            <Text style={styles.previewMeta}>
+              {documentText.trim().length.toLocaleString()} characters
             </Text>
           </View>
         )}
@@ -260,7 +339,12 @@ export default function DocumentInputScreen() {
           {isAnalyzing ? (
             <>
               <ActivityIndicator size="small" color="#ffffff" />
-              <Text style={styles.analyzeButtonText}>Analyzing...</Text>
+              <View>
+                <Text style={styles.analyzeButtonText}>Analyzing...</Text>
+                <Text style={styles.analyzeSubText}>
+                  {loadingMessages[loadingMessageIndex]}
+                </Text>
+              </View>
             </>
           ) : (
             <>
@@ -455,5 +539,41 @@ const styles = StyleSheet.create({
     color: "#1d4ed8",
     fontSize: 12,
     lineHeight: 18,
+  },
+  previewCard: {
+    backgroundColor: "#ffffff",
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
+    borderRadius: 12,
+    padding: 12,
+    gap: 8,
+  },
+  previewTitle: {
+    fontSize: 13,
+    fontWeight: "800",
+    color: "#1e293b",
+  },
+  previewBody: {
+    borderWidth: 1,
+    borderColor: "#e2e8f0",
+    borderRadius: 10,
+    backgroundColor: "#f8fafc",
+    padding: 10,
+    maxHeight: 150,
+  },
+  previewText: {
+    fontSize: 12,
+    color: "#334155",
+    lineHeight: 18,
+    fontFamily: "monospace",
+  },
+  previewMeta: {
+    fontSize: 11,
+    color: "#64748b",
+  },
+  analyzeSubText: {
+    color: "#dbeafe",
+    fontSize: 11,
+    marginTop: 2,
   },
 });

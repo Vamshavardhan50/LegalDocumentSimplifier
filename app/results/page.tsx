@@ -19,6 +19,8 @@ import {
   X,
   PhoneCall,
   ShieldAlert,
+  Copy,
+  Check,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -58,6 +60,7 @@ export default function ResultsPage() {
   const { analysisResult, documentInput, reset } = useDocument();
   const [activeSection, setActiveSection] = useState("verdict");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [copiedHotline, setCopiedHotline] = useState(false);
   const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
 
   useEffect(() => {
@@ -118,8 +121,24 @@ export default function ResultsPage() {
   const riskAlert = getRiskEscalation(result);
   const executiveMetrics = getExecutiveMetrics(result);
   const tollFreeNumber =
-    process.env.NEXT_PUBLIC_LEGALEASE_TOLL_FREE ?? "1800-121-0000";
+    process.env.NEXT_PUBLIC_GOVT_TOLL_FREE ??
+    process.env.NEXT_PUBLIC_LEGALEASE_TOLL_FREE ??
+    "1800-11-4000";
   const hotlineHref = `tel:${tollFreeNumber.replace(/[^\d+]/g, "") || tollFreeNumber}`;
+  const fallbackContacts = result.rights_awareness.useful_contacts.filter(
+    (contact) => /\d/.test(contact.contact),
+  );
+
+  const handleCopyHotline = async () => {
+    try {
+      await navigator.clipboard.writeText(tollFreeNumber);
+      setCopiedHotline(true);
+      toast.success("Helpline number copied");
+      setTimeout(() => setCopiedHotline(false), 1800);
+    } catch {
+      toast.error("Could not copy number. Please copy it manually.");
+    }
+  };
 
   return (
     <div className="min-h-screen bg-background">
@@ -277,7 +296,8 @@ export default function ResultsPage() {
                             High Or Unusual Risk Detected
                           </p>
                           <p className="text-sm text-red-700">
-                            Contact legal support before signing this agreement.
+                            Call legal or government support before signing this
+                            agreement.
                           </p>
                           <ul className="list-disc space-y-1 pl-5 text-sm text-red-700">
                             {riskAlert.reasons.map((reason) => (
@@ -285,16 +305,56 @@ export default function ResultsPage() {
                             ))}
                           </ul>
                         </div>
-                        <Button
-                          asChild
-                          className="gap-2 bg-red-700 hover:bg-red-800"
-                        >
-                          <a href={hotlineHref}>
-                            <PhoneCall className="h-4 w-4" />
-                            Call Toll-Free: {tollFreeNumber}
-                          </a>
-                        </Button>
+                        <div className="flex w-full flex-col gap-2 sm:w-auto">
+                          <Button
+                            asChild
+                            className="gap-2 bg-red-700 hover:bg-red-800"
+                          >
+                            <a href={hotlineHref}>
+                              <PhoneCall className="h-4 w-4" />
+                              Call Government Helpline: {tollFreeNumber}
+                            </a>
+                          </Button>
+                          <Button
+                            variant="outline"
+                            className="gap-2 border-red-300 bg-white/80 text-red-700 hover:bg-red-100"
+                            onClick={handleCopyHotline}
+                          >
+                            {copiedHotline ? (
+                              <Check className="h-4 w-4" />
+                            ) : (
+                              <Copy className="h-4 w-4" />
+                            )}
+                            {copiedHotline ? "Copied" : "Copy Helpline Number"}
+                          </Button>
+                        </div>
                       </div>
+
+                      {fallbackContacts.length > 0 && (
+                        <div className="mt-3 rounded-md border border-red-200 bg-white/70 p-3">
+                          <p className="text-xs font-medium text-red-800">
+                            Additional support contacts
+                          </p>
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            {fallbackContacts.slice(0, 3).map((contact) => (
+                              <Button
+                                key={`${contact.organization}-${contact.contact}`}
+                                asChild
+                                size="sm"
+                                variant="outline"
+                                className="gap-1.5 border-red-300 text-red-700 hover:bg-red-100"
+                              >
+                                <a
+                                  href={`tel:${contact.contact.replace(/[^\d+]/g, "") || contact.contact}`}
+                                >
+                                  <PhoneCall className="h-3.5 w-3.5" />
+                                  {contact.organization}: {contact.contact}
+                                </a>
+                              </Button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
                 </CardContent>

@@ -50,7 +50,9 @@ export default function AnalysisDashboardScreen() {
   const riskAlert = getRiskEscalation(analysisResult);
   const metrics = getExecutiveMetrics(analysisResult);
   const hotlineNumber =
-    process.env.EXPO_PUBLIC_LEGALEASE_TOLL_FREE ?? "1800-121-0000";
+    process.env.EXPO_PUBLIC_GOVT_TOLL_FREE ??
+    process.env.EXPO_PUBLIC_LEGALEASE_TOLL_FREE ??
+    "1800-11-4000";
   const normalizedHotline = hotlineNumber.replace(/[^\d+]/g, "");
 
   const handleCallHotline = async () => {
@@ -112,8 +114,8 @@ export default function AnalysisDashboardScreen() {
               Immediate Escalation Recommended
             </Text>
             <Text style={styles.alertSubtitle}>
-              This contract has high or unusual risk signals. Contact legal help
-              before signing.
+              This contract has high or unusual risk signals. Contact legal or
+              government support before signing.
             </Text>
             {riskAlert.reasons.map((reason) => (
               <Text key={reason} style={styles.alertReason}>
@@ -126,7 +128,7 @@ export default function AnalysisDashboardScreen() {
             >
               <Ionicons name="call-outline" size={16} color="#ffffff" />
               <Text style={styles.hotlineButtonText}>
-                Call Toll-Free: {hotlineNumber}
+                Call Government Helpline: {hotlineNumber}
               </Text>
             </TouchableOpacity>
           </View>
@@ -146,6 +148,7 @@ export default function AnalysisDashboardScreen() {
         <ExportTools
           analysisResult={analysisResult}
           documentName={analysisInput?.documentType || "LegalEase_Analysis"}
+          analysisInput={analysisInput}
         />
       </ScrollView>
     </SafeAreaView>

@@ -11,13 +11,15 @@ import {
   ScrollView,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
-import * as FileSystem from "expo-file-system";
+import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
-import { AnalysisResult } from "../../../lib/types";
+import { AnalysisResult, DocumentInput } from "../../../lib/types";
+import { shareAnalysisPdf } from "../services/pdfExportService";
 
 interface ExportToolsProps {
   analysisResult: AnalysisResult;
   documentName?: string;
+  analysisInput?: DocumentInput | null;
 }
 
 type ExportFormat = "PDF" | "DOCX" | "TXT" | "JSON";
@@ -25,6 +27,7 @@ type ExportFormat = "PDF" | "DOCX" | "TXT" | "JSON";
 const ExportTools: React.FC<ExportToolsProps> = ({
   analysisResult,
   documentName = "LegalEase_Analysis",
+  analysisInput,
 }) => {
   const [exporting, setExporting] = useState<ExportFormat | null>(null);
   const [progress, setProgress] = useState(0);
@@ -53,39 +56,52 @@ const ExportTools: React.FC<ExportToolsProps> = ({
       clearInterval(interval);
       setProgress(100);
 
-      // Generate file content based on format
-      let fileContent = "";
       let fileName = `${documentName}_${new Date().toISOString().split("T")[0]}`;
-      let mimeType = "";
+      let mimeType = "text/plain";
+      let fileUri = "";
 
       switch (format) {
         case "PDF":
-          fileContent = generatePdfContent(analysisResult);
-          fileName += ".pdf";
-          mimeType = "application/pdf";
-          break;
+          await shareAnalysisPdf(
+            analysisResult,
+            analysisInput,
+            "LegalEase-Analysis-Report (1).pdf",
+          );
+          Alert.alert(
+            "Export Successful",
+            "LegalEase-Analysis-Report (1).pdf is ready to view/share on your phone.",
+            [{ text: "OK", onPress: () => {} }],
+          );
+          return;
         case "DOCX":
-          fileContent = generateDocxContent(analysisResult);
-          fileName += ".docx";
-          mimeType =
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-          break;
+          Alert.alert(
+            "DOCX Not Supported Yet",
+            "DOCX export is not enabled yet. Please use PDF, TXT, or JSON.",
+            [{ text: "OK", onPress: () => {} }],
+          );
+          return;
         case "TXT":
-          fileContent = generateTxtContent(analysisResult);
           fileName += ".txt";
           mimeType = "text/plain";
           break;
         case "JSON":
-          fileContent = JSON.stringify(analysisResult, null, 2);
           fileName += ".json";
           mimeType = "application/json";
           break;
       }
+      const baseDir = FileSystem.documentDirectory ?? FileSystem.cacheDirectory;
+      if (!baseDir) {
+        throw new Error("No writable directory available for export");
+      }
 
-      // Save file locally - simplified for demo
-      const fileUri = `file:///tmp/${fileName}`;
-      // In a real app, we would use proper file system APIs
-      // For demo, we'll just simulate the file creation
+      fileUri = `${baseDir}${fileName}`;
+      const content =
+        format === "TXT"
+          ? generateTxtContent(analysisResult)
+          : JSON.stringify(analysisResult, null, 2);
+      await FileSystem.writeAsStringAsync(fileUri, content, {
+        encoding: FileSystem.EncodingType.UTF8,
+      });
       console.log(`Would save file to: ${fileUri}`);
 
       // Share the file

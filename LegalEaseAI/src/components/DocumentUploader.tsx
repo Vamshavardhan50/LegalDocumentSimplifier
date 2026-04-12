@@ -12,6 +12,7 @@ import {
 } from "react-native";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import * as DocumentPicker from "expo-document-picker";
+import * as FileSystem from "expo-file-system/legacy";
 import * as ImagePicker from "expo-image-picker";
 
 const { width } = Dimensions.get("window");
@@ -31,6 +32,50 @@ export default function DocumentUploader({
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [cameraImage, setCameraImage] = useState<string | null>(null);
+  const [textPreview, setTextPreview] = useState<string | null>(null);
+  const [textCharCount, setTextCharCount] = useState(0);
+
+  const maybeExtractTextPreview = async (file: {
+    uri: string;
+    name: string;
+    type: string;
+  }) => {
+    const isTxtFile =
+      file.type.includes("text/plain") || /\.txt$/i.test(file.name);
+
+    if (!isTxtFile) {
+      setTextPreview(null);
+      setTextCharCount(0);
+      return;
+    }
+
+    try {
+      const extractedText = await FileSystem.readAsStringAsync(file.uri, {
+        encoding: FileSystem.EncodingType.UTF8,
+      });
+
+      const normalized = extractedText.trim();
+      if (!normalized) {
+        setTextPreview(null);
+        setTextCharCount(0);
+        return;
+      }
+
+      setTextCharCount(normalized.length);
+      setTextPreview(
+        normalized.slice(0, 500) + (normalized.length > 500 ? "..." : ""),
+      );
+      onTextPasted?.(normalized);
+    } catch (error) {
+      console.error("Text extraction failed:", error);
+      Alert.alert(
+        "Text Extraction Failed",
+        "Could not auto-read this text file. Please paste document text manually.",
+      );
+      setTextPreview(null);
+      setTextCharCount(0);
+    }
+  };
 
   const handlePickDocument = async () => {
     try {
@@ -66,8 +111,10 @@ export default function DocumentUploader({
         return;
       }
 
+      setCameraImage(null);
       setSelectedFile(file);
       onDocumentSelected(file);
+      await maybeExtractTextPreview(file);
 
       // Simulate upload progress
       simulateUpload();
@@ -100,6 +147,8 @@ export default function DocumentUploader({
       if (!result.canceled && result.assets[0]) {
         const image = result.assets[0];
         setCameraImage(image.uri || null);
+        setTextPreview(null);
+        setTextCharCount(0);
 
         // Create a mock file object
         const mockFile = {
@@ -138,6 +187,8 @@ export default function DocumentUploader({
   const handleRemoveFile = () => {
     setSelectedFile(null);
     setCameraImage(null);
+    setTextPreview(null);
+    setTextCharCount(0);
     setUploadProgress(0);
     setIsUploading(false);
   };
@@ -225,6 +276,18 @@ export default function DocumentUploader({
               style={styles.cameraPreview}
               resizeMode="contain"
             />
+          )}
+
+          {textPreview && (
+            <View style={styles.extractedPreviewContainer}>
+              <Text style={styles.extractedPreviewTitle}>Document Preview</Text>
+              <View style={styles.extractedPreviewBox}>
+                <Text style={styles.extractedPreviewText}>{textPreview}</Text>
+              </View>
+              <Text style={styles.extractedPreviewMeta}>
+                {textCharCount.toLocaleString()} characters extracted
+              </Text>
+            </View>
           )}
 
           {isUploading && (
@@ -380,6 +443,33 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     backgroundColor: "#f1f5f9",
   },
+  extractedPreviewContainer: {
+    marginBottom: 14,
+    gap: 8,
+  },
+  extractedPreviewTitle: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#475569",
+  },
+  extractedPreviewBox: {
+    backgroundColor: "#eef2ff",
+    borderWidth: 1,
+    borderColor: "#c7d2fe",
+    borderRadius: 8,
+    padding: 10,
+    maxHeight: 140,
+  },
+  extractedPreviewText: {
+    color: "#1f2937",
+    fontSize: 12,
+    lineHeight: 18,
+    fontFamily: "monospace",
+  },
+  extractedPreviewMeta: {
+    fontSize: 11,
+    color: "#64748b",
+  },
   uploadProgressContainer: {
     gap: 8,
   },
@@ -456,4 +546,3 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
 });
-
